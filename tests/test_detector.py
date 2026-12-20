@@ -119,3 +119,103 @@ class TestRateLimitDetector:
         # Allow some tolerance for timing
         assert 25 < window.total_seconds() < 35
 
+
+
+class TestZeroLimit:
+    """Zero means "no limit known", not "closed" — and says so out loud."""
+
+    HEADERS = {"RateLimit-Limit": "0", "RateLimit-Reset": "30"}
+
+    def test_a_zero_limit_is_discarded(self):
+        # A capacity-zero bucket refills at 0/window, so it could never be
+        # satisfied; nothing is stored and the request goes out unpaced.
+        detector = RateLimitDetector()
+
+        assert detector.detect("https://es.example.com/q", 200, self.HEADERS) is None
+
+    def test_a_zero_limit_is_discarded_even_with_remaining(self):
+        detector = RateLimitDetector()
+        headers = dict(self.HEADERS, **{"RateLimit-Remaining": "0"})
+
+        assert detector.detect("https://es.example.com/q", 200, headers) is None
+
+    def test_it_warns_rather_than_dropping_the_header_in_silence(self, caplog):
+        """Unpaced requests with no trace of why is the worst of both."""
+        detector = RateLimitDetector()
+
+        with caplog.at_level("WARNING", logger="smartratelimit.detector"):
+            detector.detect("https://es.example.com/q", 200, self.HEADERS)
+
+        assert len(caplog.records) == 1
+        message = caplog.records[0].getMessage()
+        assert "es.example.com" in message
+        assert "RateLimit-Limit" in message
+        # The message has to say what to send instead, not merely complain.
+        assert "remaining" in message and "Retry-After" in message
+
+    def test_a_positive_limit_warns_about_nothing(self, caplog):
+        detector = RateLimitDetector()
+        headers = {"RateLimit-Limit": "5", "RateLimit-Remaining": "0",
+                   "RateLimit-Reset": "30"}
+
+        with caplog.at_level("WARNING", logger="smartratelimit.detector"):
+            result = detector.detect("https://es.example.com/q", 200, headers)
+
+        assert result is not None
+        assert caplog.records == []
+
+
+class TestOneSlotBucket:
+    """The pattern docs/detection.md gives servers with no fixed window.
+
+    A dynamic admission controller has no N-per-window to advertise, so the docs
+    tell it to advertise a single slot. If that stopped working, the advice would
+    be wrong in public.
+    """
+
+    def test_remaining_zero_reports_the_wait(self):
+        detector = RateLimitDetector()
+
+        result = detector.detect(
+            "https://es.example.com/q", 200,
+            {"RateLimit-Limit": "1", "RateLimit-Remaining": "0",
+             "RateLimit-Reset": "30"},
+        )
+
+        assert result["limit"] == 1
+        assert result["remaining"] == 0
+        assert result["confidence"] == "confirmed"
+        assert 25 < result["window"].total_seconds() < 35
+
+    def test_it_actually_holds_the_next_request_back(self):
+        """The claim that matters: the client waits, rather than sailing on."""
+        from smartratelimit import RateLimiter
+
+        limiter = RateLimiter(storage="memory")
+        limiter._record_response(
+            "https://es.example.com/q", 200,
+            {"RateLimit-Limit": "1", "RateLimit-Remaining": "0",
+             "RateLimit-Reset": "30"},
+        )
+        specs = limiter._acquire_specs(
+            limiter._resolve_limit("https://es.example.com/q"), 1
+        )
+        allowed, wait = limiter._storage.acquire_many(specs)
+
+        assert allowed is False
+        assert 25 < wait < 35
+
+    def test_a_free_slot_goes_straight_through(self):
+        from smartratelimit import RateLimiter
+
+        limiter = RateLimiter(storage="memory")
+        limiter._record_response(
+            "https://es.example.com/q", 200,
+            {"RateLimit-Limit": "1", "RateLimit-Remaining": "1",
+             "RateLimit-Reset": "30"},
+        )
+        specs = limiter._acquire_specs(
+            limiter._resolve_limit("https://es.example.com/q"), 1
+        )
+
+        assert limiter._storage.acquire_many(specs)[0] is True

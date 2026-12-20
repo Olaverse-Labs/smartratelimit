@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Docs: a `RateLimit-Limit: 0` is ignored, and now says so.** Zero is read as
+  "no limit known", not "closed" — servers send it for an unconfigured quota
+  about as often as for an exhausted one, and a capacity-zero bucket refills at
+  `0 / window`, so it could never be satisfied. The consequence is that nothing
+  is stored and the request goes out *unpaced*, which was previously silent. The
+  detector now logs a warning naming the endpoint and what to send instead, and
+  the gaps table in the detection docs has a row for it. The semantics are
+  unchanged.
+- **Docs: a pattern for dynamic and server-computed limits.** An admission
+  controller that decides per request — from load, from how expensive the
+  caller's last query was — has no N-per-window to advertise. The detection docs
+  now give it the one-slot bucket: `Limit: 1` with `Remaining: 1` to send now or
+  `Remaining: 0` plus `Reset` to wait, and 429 with `Retry-After` on refusal.
+  Prompted by a question in Discussions, and covered by tests so the published
+  advice cannot quietly stop being true.
+
 ## [0.5.1] - 2026-09-03
 
 ### Fixed

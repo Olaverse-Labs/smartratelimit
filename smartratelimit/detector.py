@@ -1,5 +1,6 @@
 """Rate limit detection from HTTP headers."""
 
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Tuple
@@ -9,6 +10,8 @@ import requests
 from requests.structures import CaseInsensitiveDict
 
 from smartratelimit._time import utcfromtimestamp, utcnow
+
+logger = logging.getLogger(__name__)
 
 #: A rate limit read straight from the response: the server told us the limit
 #: and when it resets, so the window is a fact.
@@ -323,6 +326,18 @@ class RateLimitDetector:
             remaining = limit
 
         if not limit:
+            # Zero is read as "no limit known", not "closed". Servers send it for
+            # an unconfigured quota as often as for an exhausted one, and a
+            # zero-capacity bucket could never refill — `_acquire_specs` skips
+            # non-positive limits for the same reason. Nothing is stored, so the
+            # request goes out unpaced; without this line that is invisible.
+            logger.warning(
+                "%s sent %s: 0, which cannot be paced against and is ignored. "
+                "To signal an exhausted window, send a positive limit with "
+                "remaining: 0 and a reset, or return 429 with Retry-After.",
+                domain,
+                limit_header,
+            )
             return None
 
         # The server gave a limit. Whether it also gave a usable window decides

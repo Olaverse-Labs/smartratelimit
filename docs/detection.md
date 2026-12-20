@@ -117,6 +117,7 @@ APIs are inconsistent. What happens when a piece is missing:
 | `remaining` | Assumed equal to `limit` — treated as a fresh window |
 | `reset` | Window defaults to **1 hour** from now, and the limit is marked `confidence="estimated"` |
 | `limit` | Nothing is stored; detection fails and the request is unpaced |
+| `limit: 0` | Same — **zero means "no limit known", not "closed"**. See below |
 
 The `reset` row deserves care. A limit of `100` with no reset header could mean 100 per minute or 100 per day, and guessing wrong either throttles you for nothing or lets you sail past the real limit. The library does not present that guess as a reading — `status.confidence` is `"estimated"` whenever the window was assumed:
 
@@ -142,6 +143,62 @@ limiter.set_limit("api.example.com", limit=5000, window="1h")
 ```
 
 A detected limit always overrides `default_limits`; the defaults are only applied when nothing is stored for the endpoint yet.
+
+### A limit of zero is ignored
+
+`RateLimit-Limit: 0` is discarded exactly as a missing limit is, and a warning is
+logged naming the endpoint. It is tempting to read zero as "send nothing right
+now", but the library cannot:
+
+- Servers send `0` for an unconfigured quota about as often as for an exhausted
+  one, so the intent is genuinely ambiguous.
+- A bucket of capacity zero refills at `0 / window` — it can never be satisfied.
+  `_acquire_specs` skips non-positive limits for the same reason, so a limit of
+  `0` passed to `set_limit` is also ignored.
+
+The consequence matters: nothing is stored, so **the request goes out unpaced**.
+To say "exhausted", send a positive limit with `remaining: 0`, or return 429 with
+`Retry-After`.
+
+## Dynamic and server-computed limits
+
+Not every server has a fixed quota per fixed window. An admission controller may
+decide per request — from current load, from how expensive the caller's last
+query was, from how many callers are active — and have no N-per-window to
+advertise at all.
+
+That still maps onto these headers, as a **one-slot bucket**:
+
+| Server's decision | Headers to send |
+|---|---|
+| Send now | `RateLimit-Limit: 1`, `RateLimit-Remaining: 1`, `RateLimit-Reset: <secs>` |
+| Wait first | `RateLimit-Limit: 1`, `RateLimit-Remaining: 0`, `RateLimit-Reset: <secs until next admission>` |
+| Refused | `429` with `Retry-After: <secs>` |
+
+```python
+>>> RateLimitDetector().detect(
+...     "https://api.example.com/search", 200,
+...     {"RateLimit-Limit": "1", "RateLimit-Remaining": "0", "RateLimit-Reset": "30"},
+... )
+{'limit': 1, 'remaining': 0, 'reset_time': datetime(...),
+ 'window': timedelta(seconds=30), 'confidence': 'confirmed'}
+```
+
+The client then holds the next request for ~30 seconds. If several can be
+admitted at once, raise both numbers together (`Limit: 4`, `Remaining: 4`).
+
+Two properties make this work despite the window not really being fixed:
+
+- **`limit` and `reset` set the pace.** The refill rate is `limit / window`, so
+  the pair is what the client plans against between responses.
+- **`remaining` re-anchors the bucket on every response.** Each reply corrects
+  the previous one's guess, so an inaccurate window never compounds — it is
+  replaced rather than accumulated.
+
+Send all three headers whenever you send any. A missing `remaining` is assumed
+equal to `limit`, and a missing `reset` falls back to a one-hour window marked
+`confidence="estimated"` — for a server making 30-second decisions, wrong by two
+orders of magnitude.
 
 ## Finding out what an API sends
 
