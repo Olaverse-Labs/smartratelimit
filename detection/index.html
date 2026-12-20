@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/logo.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -31,10 +31,10 @@
       
     
     
-      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
   
@@ -75,7 +75,7 @@
     
       <link rel="stylesheet" href="../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -864,6 +864,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Gaps and fallbacks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-limit-of-zero-is-ignored" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A limit of zero is ignored
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dynamic-and-server-computed-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dynamic and server-computed limits
+      
+    </span>
+  </a>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1321,6 +1349,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Gaps and fallbacks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-limit-of-zero-is-ignored" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A limit of zero is ignored
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#dynamic-and-server-computed-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Dynamic and server-computed limits
+      
+    </span>
+  </a>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1563,6 +1619,10 @@ against a number that is not the constraint. Tell it what each call costs:</p>
 <td><code>limit</code></td>
 <td>Nothing is stored; detection fails and the request is unpaced</td>
 </tr>
+<tr>
+<td><code>limit: 0</code></td>
+<td>Same — <strong>zero means "no limit known", not "closed"</strong>. See below</td>
+</tr>
 </tbody>
 </table>
 <p>The <code>reset</code> row deserves care. A limit of <code>100</code> with no reset header could mean 100 per minute or 100 per day, and guessing wrong either throttles you for nothing or lets you sail past the real limit. The library does not present that guess as a reading — <code>status.confidence</code> is <code>"estimated"</code> whenever the window was assumed:</p>
@@ -1582,38 +1642,101 @@ against a number that is not the constraint. Tell it what each call costs:</p>
 </span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">limiter</span><span class="o">.</span><span class="n">set_limit</span><span class="p">(</span><span class="s2">"api.example.com"</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">5000</span><span class="p">,</span> <span class="n">window</span><span class="o">=</span><span class="s2">"1h"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>A detected limit always overrides <code>default_limits</code>; the defaults are only applied when nothing is stored for the endpoint yet.</p>
+<h3 id="a-limit-of-zero-is-ignored">A limit of zero is ignored<a class="headerlink" href="#a-limit-of-zero-is-ignored" title="Permanent link">&para;</a></h3>
+<p><code>RateLimit-Limit: 0</code> is discarded exactly as a missing limit is, and a warning is
+logged naming the endpoint. It is tempting to read zero as "send nothing right
+now", but the library cannot:</p>
+<ul>
+<li>Servers send <code>0</code> for an unconfigured quota about as often as for an exhausted
+  one, so the intent is genuinely ambiguous.</li>
+<li>A bucket of capacity zero refills at <code>0 / window</code> — it can never be satisfied.
+  <code>_acquire_specs</code> skips non-positive limits for the same reason, so a limit of
+  <code>0</code> passed to <code>set_limit</code> is also ignored.</li>
+</ul>
+<p>The consequence matters: nothing is stored, so <strong>the request goes out unpaced</strong>.
+To say "exhausted", send a positive limit with <code>remaining: 0</code>, or return 429 with
+<code>Retry-After</code>.</p>
+<h2 id="dynamic-and-server-computed-limits">Dynamic and server-computed limits<a class="headerlink" href="#dynamic-and-server-computed-limits" title="Permanent link">&para;</a></h2>
+<p>Not every server has a fixed quota per fixed window. An admission controller may
+decide per request — from current load, from how expensive the caller's last
+query was, from how many callers are active — and have no N-per-window to
+advertise at all.</p>
+<p>That still maps onto these headers, as a <strong>one-slot bucket</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Server's decision</th>
+<th>Headers to send</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Send now</td>
+<td><code>RateLimit-Limit: 1</code>, <code>RateLimit-Remaining: 1</code>, <code>RateLimit-Reset: &lt;secs&gt;</code></td>
+</tr>
+<tr>
+<td>Wait first</td>
+<td><code>RateLimit-Limit: 1</code>, <code>RateLimit-Remaining: 0</code>, <code>RateLimit-Reset: &lt;secs until next admission&gt;</code></td>
+</tr>
+<tr>
+<td>Refused</td>
+<td><code>429</code> with <code>Retry-After: &lt;secs&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">RateLimitDetector</span><span class="p">()</span><span class="o">.</span><span class="n">detect</span><span class="p">(</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="o">...</span>     <span class="s2">"https://api.example.com/search"</span><span class="p">,</span> <span class="mi">200</span><span class="p">,</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="o">...</span>     <span class="p">{</span><span class="s2">"RateLimit-Limit"</span><span class="p">:</span> <span class="s2">"1"</span><span class="p">,</span> <span class="s2">"RateLimit-Remaining"</span><span class="p">:</span> <span class="s2">"0"</span><span class="p">,</span> <span class="s2">"RateLimit-Reset"</span><span class="p">:</span> <span class="s2">"30"</span><span class="p">},</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="o">...</span> <span class="p">)</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="p">{</span><span class="s1">'limit'</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s1">'remaining'</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s1">'reset_time'</span><span class="p">:</span> <span class="n">datetime</span><span class="p">(</span><span class="o">...</span><span class="p">),</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a> <span class="s1">'window'</span><span class="p">:</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">seconds</span><span class="o">=</span><span class="mi">30</span><span class="p">),</span> <span class="s1">'confidence'</span><span class="p">:</span> <span class="s1">'confirmed'</span><span class="p">}</span>
+</span></code></pre></div>
+<p>The client then holds the next request for ~30 seconds. If several can be
+admitted at once, raise both numbers together (<code>Limit: 4</code>, <code>Remaining: 4</code>).</p>
+<p>Two properties make this work despite the window not really being fixed:</p>
+<ul>
+<li><strong><code>limit</code> and <code>reset</code> set the pace.</strong> The refill rate is <code>limit / window</code>, so
+  the pair is what the client plans against between responses.</li>
+<li><strong><code>remaining</code> re-anchors the bucket on every response.</strong> Each reply corrects
+  the previous one's guess, so an inaccurate window never compounds — it is
+  replaced rather than accumulated.</li>
+</ul>
+<p>Send all three headers whenever you send any. A missing <code>remaining</code> is assumed
+equal to <code>limit</code>, and a missing <code>reset</code> falls back to a one-hour window marked
+<code>confidence="estimated"</code> — for a server making 30-second decisions, wrong by two
+orders of magnitude.</p>
 <h2 id="finding-out-what-an-api-sends">Finding out what an API sends<a class="headerlink" href="#finding-out-what-an-api-sends" title="Permanent link">&para;</a></h2>
 <p>Before writing a header map, ask:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>smartratelimit<span class="w"> </span>probe<span class="w"> </span><span class="s2">"https://api.github.com/users/octocat"</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>smartratelimit<span class="w"> </span>probe<span class="w"> </span><span class="s2">"https://api.github.com/users/octocat"</span>
 </span></code></pre></div>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>Probing https://api.github.com/users/octocat...
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>Response Status: 200
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>Rate Limit Headers:
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>  X-RateLimit-Limit: 60
-</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>  X-RateLimit-Remaining: 59
-</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>  X-RateLimit-Reset: 1734567890
-</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>
-</span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>Detected Rate Limit:
-</span><span id="__span-6-11"><a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>  Limit: 60
-</span><span id="__span-6-12"><a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a>  Remaining: 59
-</span><span id="__span-6-13"><a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a>  Window: 0:59:31
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>Probing https://api.github.com/users/octocat...
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>Response Status: 200
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>Rate Limit Headers:
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>  X-RateLimit-Limit: 60
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>  X-RateLimit-Remaining: 59
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>  X-RateLimit-Reset: 1734567890
+</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>
+</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>Detected Rate Limit:
+</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>  Limit: 60
+</span><span id="__span-7-12"><a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a>  Remaining: 59
+</span><span id="__span-7-13"><a id="__codelineno-7-13" name="__codelineno-7-13" href="#__codelineno-7-13"></a>  Window: 0:59:31
 </span></code></pre></div>
 <p>If the "Detected Rate Limit" section says nothing was found but you can see limit-ish headers in the response, that's exactly the case <code>headers_map</code> is for. More on the command: <a href="../cli/#probe">CLI</a>.</p>
 <h2 id="inspecting-the-detector-directly">Inspecting the detector directly<a class="headerlink" href="#inspecting-the-detector-directly" title="Permanent link">&para;</a></h2>
 <p>Useful in tests, or to check a map against a saved response:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">requests</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">smartratelimit.detector</span><span class="w"> </span><span class="kn">import</span> <span class="n">RateLimitDetector</span>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">detector</span> <span class="o">=</span> <span class="n">RateLimitDetector</span><span class="p">({</span><span class="s2">"limit"</span><span class="p">:</span> <span class="s2">"X-MyAPI-Quota"</span><span class="p">,</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>                              <span class="s2">"remaining"</span><span class="p">:</span> <span class="s2">"X-MyAPI-Quota-Left"</span><span class="p">,</span>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>                              <span class="s2">"reset"</span><span class="p">:</span> <span class="s2">"X-MyAPI-Quota-Reset"</span><span class="p">})</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="n">response</span> <span class="o">=</span> <span class="n">requests</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"https://api.example.com/data"</span><span class="p">)</span>
-</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="nb">print</span><span class="p">(</span><span class="n">detector</span><span class="o">.</span><span class="n">detect_from_response</span><span class="p">(</span><span class="n">response</span><span class="p">))</span>
-</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="c1"># {'limit': 1000, 'remaining': 998, 'reset_time': datetime(...), 'window': timedelta(...)}</span>
-</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="c1"># or None if nothing matched</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">requests</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">smartratelimit.detector</span><span class="w"> </span><span class="kn">import</span> <span class="n">RateLimitDetector</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">detector</span> <span class="o">=</span> <span class="n">RateLimitDetector</span><span class="p">({</span><span class="s2">"limit"</span><span class="p">:</span> <span class="s2">"X-MyAPI-Quota"</span><span class="p">,</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>                              <span class="s2">"remaining"</span><span class="p">:</span> <span class="s2">"X-MyAPI-Quota-Left"</span><span class="p">,</span>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>                              <span class="s2">"reset"</span><span class="p">:</span> <span class="s2">"X-MyAPI-Quota-Reset"</span><span class="p">})</span>
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>
+</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="n">response</span> <span class="o">=</span> <span class="n">requests</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"https://api.example.com/data"</span><span class="p">)</span>
+</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="nb">print</span><span class="p">(</span><span class="n">detector</span><span class="o">.</span><span class="n">detect_from_response</span><span class="p">(</span><span class="n">response</span><span class="p">))</span>
+</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="c1"># {'limit': 1000, 'remaining': 998, 'reset_time': datetime(...), 'window': timedelta(...)}</span>
+</span><span id="__span-8-11"><a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="c1"># or None if nothing matched</span>
 </span></code></pre></div>
 
 
@@ -1675,10 +1798,10 @@ against a number that is not the constraint. Tell it what each call costs:</p>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.instant", "navigation.footer", "navigation.indexes", "search.highlight", "search.suggest", "search.share", "content.code.copy", "content.code.annotate", "content.tabs.link", "toc.follow", "announce.dismiss"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.instant", "navigation.footer", "navigation.indexes", "search.highlight", "search.suggest", "search.share", "content.code.copy", "content.code.annotate", "content.tabs.link", "toc.follow", "announce.dismiss"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>
