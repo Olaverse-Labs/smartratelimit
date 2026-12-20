@@ -21,11 +21,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 3.8 has no CPython build published for ubuntu-24.04, which is what
-          # ubuntu-latest now resolves to. It stays supported in pyproject.toml,
-          # so it is tested on the last runner that can install it.
+          # actions/python-versions publishes per-runner builds, and each new
+          # ubuntu-latest drops the oldest: 3.8 went with ubuntu-24.04, then 3.9
+          # with 26.04 ("The version '3.9' ... was not found for Ubuntu 26.04").
+          # Both stay supported in pyproject.toml, so each is pinned to the last
+          # runner that can install it. Expect to pin the next one too.
           - {python: "3.8", os: ubuntu-22.04}
-          - {python: "3.9", os: ubuntu-latest}
+          - {python: "3.9", os: ubuntu-22.04}
           - {python: "3.10", os: ubuntu-latest}
           - {python: "3.11", os: ubuntu-latest}
           - {python: "3.12", os: ubuntu-latest}
